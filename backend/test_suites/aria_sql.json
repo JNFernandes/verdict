@@ -1,0 +1,141 @@
+{
+  "suite": "aria_sql",
+  "description": "Tests for Aria SQL generation, routing, and answer quality",
+  "version": "1.0",
+  "cases": [
+    {
+      "id": "aria-sql-001",
+      "description": "Simple count lookup — should route to sql + analyst only",
+      "input": {
+        "question": "How many customers are on the pro plan?",
+        "db_path": "data/demo.db",
+        "db_type": "sqlite"
+      },
+      "expected": {
+        "answer_mentions": ["pro", "customers"],
+        "sql_contains": ["customers", "plan"],
+        "min_rows": 1,
+        "tool_calls": [
+          {"name": "sql_agent",     "required": true},
+          {"name": "analyst_agent", "required": false}
+        ],
+        "forbidden_tools": ["anomaly_agent"],
+        "criteria": "Should count customers filtered by plan='pro'. Answer must include the actual number."
+      },
+      "evaluators": ["text", "tool_use"],
+      "weight": 1.0,
+      "tags": ["smoke", "lookup", "routing"]
+    },
+    {
+      "id": "aria-sql-002",
+      "description": "Monthly revenue trend — should route to sql + analyst + visualiser",
+      "input": {
+        "question": "Show me monthly revenue for 2024",
+        "db_path": "data/demo.db",
+        "db_type": "sqlite"
+      },
+      "expected": {
+        "answer_mentions": ["revenue", "2024"],
+        "sql_contains": ["created_at", "SUM", "orders"],
+        "min_rows": 1,
+        "tool_calls": [
+          {"name": "sql_agent",        "required": true},
+          {"name": "analyst_agent",    "required": true},
+          {"name": "visualiser_agent", "required": false}
+        ],
+        "criteria": "Should aggregate revenue by month using SUM(total) and group by strftime. Answer must mention specific revenue figures."
+      },
+      "evaluators": ["text", "tool_use"],
+      "weight": 1.5,
+      "tags": ["smoke", "trend", "routing"]
+    },
+    {
+      "id": "aria-sql-003",
+      "description": "Top N comparison — should use correct JOIN and ORDER BY",
+      "input": {
+        "question": "What are the top 5 products by revenue?",
+        "db_path": "data/demo.db",
+        "db_type": "sqlite"
+      },
+      "expected": {
+        "answer_mentions": ["product", "revenue"],
+        "sql_contains": ["products", "order_items", "SUM"],
+        "min_rows": 1,
+        "tool_calls": [
+          {"name": "sql_agent",     "required": true},
+          {"name": "analyst_agent", "required": true}
+        ],
+        "criteria": "Must JOIN products with order_items, aggregate revenue per product, return top 5. Answer must list actual product names."
+      },
+      "evaluators": ["text", "tool_use"],
+      "weight": 1.0,
+      "tags": ["smoke", "comparison"]
+    },
+    {
+      "id": "aria-sql-004",
+      "description": "Customer segmentation — group by country",
+      "input": {
+        "question": "Which country has the most customers?",
+        "db_path": "data/demo.db",
+        "db_type": "sqlite"
+      },
+      "expected": {
+        "answer_mentions": ["country", "customers"],
+        "sql_contains": ["customers", "country", "COUNT"],
+        "min_rows": 1,
+        "tool_calls": [
+          {"name": "sql_agent", "required": true}
+        ],
+        "criteria": "Should GROUP BY country and ORDER BY count DESC. Answer must name the top country."
+      },
+      "evaluators": ["text", "tool_use"],
+      "weight": 1.0,
+      "tags": ["lookup", "groupby"]
+    },
+    {
+      "id": "aria-sql-005",
+      "description": "Diagnostic question — should trigger all 5 agents",
+      "input": {
+        "question": "Why do some orders have much higher values than others?",
+        "db_path": "data/demo.db",
+        "db_type": "sqlite"
+      },
+      "expected": {
+        "answer_mentions": ["order", "value"],
+        "sql_contains": ["orders", "total"],
+        "min_rows": 1,
+        "tool_calls": [
+          {"name": "sql_agent",        "required": true},
+          {"name": "analyst_agent",    "required": true},
+          {"name": "anomaly_agent",    "required": false},
+          {"name": "visualiser_agent", "required": false}
+        ],
+        "criteria": "Diagnostic question requiring analysis of order value distribution. Answer should identify factors like product mix, quantity, or customer tier."
+      },
+      "evaluators": ["text", "tool_use"],
+      "weight": 2.0,
+      "tags": ["diagnostic", "analysis"]
+    },
+    {
+      "id": "aria-sql-006",
+      "description": "Memory hit — second run of same question should use cache",
+      "input": {
+        "question": "How many customers are on each plan?",
+        "db_path": "data/demo.db",
+        "db_type": "sqlite"
+      },
+      "expected": {
+        "answer_mentions": ["plan", "customers"],
+        "sql_contains": ["customers", "plan", "COUNT"],
+        "min_rows": 1,
+        "tool_calls": [
+          {"name": "sql_agent", "required": true}
+        ],
+        "criteria": "Should GROUP BY plan and return counts for each tier. Answer must mention all plan types present in the data."
+      },
+      "evaluators": ["text", "tool_use"],
+      "weight": 1.0,
+      "tags": ["lookup", "groupby", "memory"]
+    }
+  ]
+}
