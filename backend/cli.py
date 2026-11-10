@@ -35,6 +35,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 # register all adapters
 import adapters.aria
 import adapters.codesentinel
+import adapters.lusitania
 
 
 # ── CLI group ─────────────────────────────────────────────────────────────────
@@ -137,8 +138,8 @@ def compare(run_a, run_b):
     console.print()
     console.print(Panel(
         f"[bold]Comparing runs — {report.suite}[/bold]\n\n"
-        f"  Run A: {run_a}  ({run_a_data.timestamp[:19] if run_a_data else '?'})  score: {run_a_data.mean_score:.3f if run_a_data else '?'}\n"
-        f"  Run B: {run_b}  ({run_b_data.timestamp[:19] if run_b_data else '?'})  score: {run_b_data.mean_score:.3f if run_b_data else '?'}\n\n"
+        f"  Run A: {run_a}  ({run_a_data.timestamp[:19] if run_a_data else '?'})  score: {f'{run_a_data.mean_score:.3f}' if run_a_data else '?'}\n"
+        f"  Run B: {run_b}  ({run_b_data.timestamp[:19] if run_b_data else '?'})  score: {f'{run_b_data.mean_score:.3f}' if run_b_data else '?'}\n\n"
         f"  Delta: [{delta_color}]{delta_arrow} {report.score_delta:+.3f}[/{delta_color}]  "
         f"{'[bold red]REGRESSION[/bold red]' if report.is_regression else '[green]OK[/green]'}",
         border_style="red" if report.is_regression else "green",

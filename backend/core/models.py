@@ -41,6 +41,10 @@ class ExpectedOutput:
     # scoring criteria for LLM-as-judge
     criteria:         str = ""   # human-readable description of what "good" looks like
 
+    # figure checks (used by FigureEvaluator): the query whose numeric cells are the true figures
+    truth_sql:        str = ""   # e.g. "SELECT channel, round(sum(net_amount_eur), 2) FROM ... GROUP BY 1"
+    truth_db:         str = ""   # DuckDB file to run it on (else the FIGURE_DB environment variable)
+
 
 @dataclass
 class TestCase:

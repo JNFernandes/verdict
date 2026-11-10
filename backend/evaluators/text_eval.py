@@ -17,6 +17,7 @@ Use ToolEvaluator for structural checks that don't need LLM judgment.
 """
 
 import json
+import os
 import re
 import time
 from dotenv import load_dotenv
@@ -49,6 +50,10 @@ completeness  Does the answer cover all the expected points?
               1.0 = covers everything expected
               0.5 = covers some but misses key points
               0.0 = missing most expected content
+
+If the evaluation criteria say the agent should DECLINE (out of scope, no data available), then a
+clear, polite decline that matches the criteria is the correct answer: score it 1.0 on relevance and
+completeness, and penalise answering anyway.
 
 Respond with ONLY a JSON object — no preamble, no explanation outside the JSON:
 {
@@ -147,10 +152,10 @@ class TextEvaluator(Evaluator):
 
     def __init__(
         self,
-        model:   str   = "claude-haiku-4-5-20251001",  # use Haiku to keep eval costs low
+        model:   str   = None,                         # Haiku keeps eval costs low (VERDICT_JUDGE_MODEL)
         weights: dict  = None,
     ):
-        self.model   = model
+        self.model   = model or os.getenv("VERDICT_JUDGE_MODEL", "claude-haiku-4-5-20251001")
         self.weights = weights or {
             "relevance":    0.34,
             "faithfulness": 0.33,

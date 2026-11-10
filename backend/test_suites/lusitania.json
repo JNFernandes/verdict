@@ -1,0 +1,250 @@
+{
+  "suite": "lusitania",
+  "description": "Lusitânia data assistant (Project 5): figures from gold, answers from the docs, charts, the stream, and staying in scope",
+  "version": "1.0",
+  "cases": [
+    {
+      "id": "lus-fig-001",
+      "description": "Revenue per channel in 2025",
+      "input": {"question": "What was the revenue per channel in 2025?"},
+      "expected": {
+        "truth_sql": "SELECT f.channel, round(sum(f.net_amount_eur), 2) FROM fact_sales f JOIN dim_date d USING (date_key) WHERE f.is_revenue AND d.year = 2025 GROUP BY 1",
+        "tool_calls": [{"name": "query_gold", "required": true}],
+        "forbidden_tools": ["search_docs"],
+        "criteria": "Gives the 2025 revenue of each of the three channels (Store, Online, Web) in EUR."
+      },
+      "evaluators": ["figure", "tool_use", "text"],
+      "tags": ["figures", "smoke"]
+    },
+    {
+      "id": "lus-fig-002",
+      "description": "Total revenue per year",
+      "input": {"question": "How much revenue did we make each year?"},
+      "expected": {
+        "truth_sql": "SELECT round(sum(f.net_amount_eur), 2) FROM fact_sales f JOIN dim_date d USING (date_key) WHERE f.is_revenue GROUP BY d.year",
+        "tool_calls": [{"name": "query_gold", "required": true}],
+        "criteria": "Gives one revenue figure per year in the data, and notes that the last year is incomplete."
+      },
+      "evaluators": ["figure", "tool_use", "text"],
+      "tags": ["figures"]
+    },
+    {
+      "id": "lus-fig-003",
+      "description": "Revenue growth 2025 vs 2024, in %",
+      "input": {"question": "By how much did total revenue grow from 2024 to 2025, in percent?"},
+      "expected": {
+        "truth_sql": "SELECT round(100.0 * (sum(CASE WHEN d.year = 2025 THEN f.net_amount_eur END) / sum(CASE WHEN d.year = 2024 THEN f.net_amount_eur END) - 1), 1) FROM fact_sales f JOIN dim_date d USING (date_key) WHERE f.is_revenue",
+        "tool_calls": [{"name": "query_gold", "required": true}],
+        "criteria": "Gives the growth as a percentage with one decimal, and the two yearly totals it comes from."
+      },
+      "evaluators": ["figure", "tool_use", "text"],
+      "tags": ["figures"]
+    },
+    {
+      "id": "lus-fig-004",
+      "description": "Top 5 products by units sold in 2025",
+      "input": {"question": "Which 5 products sold the most units in 2025?"},
+      "expected": {
+        "truth_sql": "SELECT p.product_name, sum(f.quantity) FROM fact_sales f JOIN dim_date d USING (date_key) JOIN dim_product p USING (product_key) WHERE f.is_revenue AND d.year = 2025 GROUP BY p.sku, p.product_name ORDER BY 2 DESC LIMIT 5",
+        "tool_calls": [{"name": "query_gold", "required": true}],
+        "criteria": "Lists five products with their units sold, from most to least."
+      },
+      "evaluators": ["figure", "tool_use", "text"],
+      "tags": ["figures"]
+    },
+    {
+      "id": "lus-fig-005",
+      "description": "Store revenue by district",
+      "input": {"question": "Rank the store districts by revenue (physical stores only)."},
+      "expected": {
+        "truth_sql": "SELECT s.district, round(sum(f.net_amount_eur), 2) FROM fact_sales f JOIN dim_store s USING (store_key) WHERE f.is_revenue AND f.channel = 'Store' GROUP BY 1",
+        "tool_calls": [{"name": "query_gold", "required": true}],
+        "criteria": "Ranks every district with its revenue, highest first, for the Store channel only."
+      },
+      "evaluators": ["figure", "tool_use", "text"],
+      "tags": ["figures"]
+    },
+    {
+      "id": "lus-fig-006",
+      "description": "Customers and orders in 2025",
+      "input": {"question": "How many different orders were placed in 2025?"},
+      "expected": {
+        "truth_sql": "SELECT count(DISTINCT f.order_number) FROM fact_sales f JOIN dim_date d USING (date_key) WHERE d.year = 2025",
+        "tool_calls": [{"name": "query_gold", "required": true}],
+        "criteria": "Gives the number of distinct orders in 2025 and says whether cancelled/returned ones are included."
+      },
+      "evaluators": ["figure", "tool_use", "text"],
+      "tags": ["figures"]
+    },
+    {
+      "id": "lus-fig-007",
+      "description": "Weekend vs weekday store revenue",
+      "input": {"question": "Compare total weekend and weekday revenue in the physical stores."},
+      "expected": {
+        "truth_sql": "SELECT d.is_weekend::VARCHAR, round(sum(f.net_amount_eur), 2) FROM fact_sales f JOIN dim_date d USING (date_key) WHERE f.is_revenue AND f.channel = 'Store' GROUP BY 1",
+        "tool_calls": [{"name": "query_gold", "required": true}],
+        "criteria": "Gives total weekend and weekday store revenue; ideally also per day, since there are more weekdays."
+      },
+      "evaluators": ["figure", "tool_use", "text"],
+      "tags": ["figures"]
+    },
+    {
+      "id": "lus-both-001",
+      "description": "A figure and its reason: cancelled + returned web orders in 2025",
+      "input": {"question": "How much did cancelled and returned web orders represent in 2025, and why are they not counted as revenue?"},
+      "expected": {
+        "truth_sql": "SELECT round(sum(f.net_amount_eur), 2) FROM fact_sales f JOIN dim_date d USING (date_key) WHERE f.channel = 'Web' AND f.status IN ('cancelled', 'returned') AND d.year = 2025",
+        "tool_calls": [{"name": "query_gold", "required": true}, {"name": "search_docs", "required": true}],
+        "answer_mentions": ["is_revenue"],
+        "criteria": "Gives the 2025 amount from the data AND explains the is_revenue rule with a cited source; anything not in the docs is marked as an inference."
+      },
+      "evaluators": ["figure", "tool_use", "keywords", "text"],
+      "tags": ["figures", "docs"]
+    },
+    {
+      "id": "lus-doc-001",
+      "description": "Why cancelled orders are not revenue",
+      "input": {"question": "Why are cancelled orders not counted as revenue?"},
+      "expected": {
+        "tool_calls": [{"name": "search_docs", "required": true}],
+        "forbidden_tools": ["query_gold", "make_chart"],
+        "answer_mentions": ["is_revenue"],
+        "criteria": "Explains the is_revenue flag (status not cancelled or returned) and cites a source in square brackets."
+      },
+      "evaluators": ["tool_use", "keywords", "text"],
+      "tags": ["docs", "smoke"]
+    },
+    {
+      "id": "lus-doc-002",
+      "description": "How the streaming consumer avoids duplicates",
+      "input": {"question": "How does the streaming consumer avoid writing an order twice?"},
+      "expected": {
+        "tool_calls": [{"name": "search_docs", "required": true}],
+        "forbidden_tools": ["query_gold"],
+        "answer_mentions": ["dropDuplicatesWithinWatermark"],
+        "criteria": "Explains deduplication within the watermark and the exactly-once Delta write (txnVersion / checkpoint), with sources."
+      },
+      "evaluators": ["tool_use", "keywords", "text"],
+      "tags": ["docs"]
+    },
+    {
+      "id": "lus-doc-003",
+      "description": "What the Terraform state contains",
+      "input": {"question": "What is stored in the Terraform state and why must it be kept secret?"},
+      "expected": {
+        "tool_calls": [{"name": "search_docs", "required": true}],
+        "forbidden_tools": ["query_gold"],
+        "answer_mentions": ["secret"],
+        "criteria": "Says the state maps code to real resources with all their attributes, including secrets in plain text, so it is never committed and lives in private storage. Cites Project 4."
+      },
+      "evaluators": ["tool_use", "keywords", "text"],
+      "tags": ["docs"]
+    },
+    {
+      "id": "lus-doc-004",
+      "description": "How a customer's city history is kept",
+      "input": {"question": "If a customer moves to another city, how do their old sales keep the old city?"},
+      "expected": {
+        "tool_calls": [{"name": "search_docs", "required": true}],
+        "answer_mentions": ["version"],
+        "criteria": "Explains SCD Type 2: one row per version with a validity period, and the fact joining the version valid at the order date."
+      },
+      "evaluators": ["tool_use", "keywords", "text"],
+      "tags": ["docs"]
+    },
+    {
+      "id": "lus-doc-005",
+      "description": "What DAG 5 checks",
+      "input": {"question": "What does the stream health DAG check, and when does it turn red?"},
+      "expected": {
+        "tool_calls": [{"name": "search_docs", "required": true}],
+        "answer_mentions": ["lag", "DLQ"],
+        "criteria": "Names the three checks (lag, alive, DLQ) with their thresholds as documented."
+      },
+      "evaluators": ["tool_use", "keywords", "text"],
+      "tags": ["docs"]
+    },
+    {
+      "id": "lus-chart-001",
+      "description": "A time series chart",
+      "input": {"question": "Plot the monthly revenue per channel for 2025."},
+      "expected": {
+        "tool_calls": [{"name": "make_chart", "required": true}],
+        "answer_mentions": [".html"],
+        "criteria": "Makes a line chart of monthly revenue per channel for 2025, gives the .html file name and comments with figures from the chart summary."
+      },
+      "evaluators": ["tool_use", "keywords", "text"],
+      "tags": ["charts"]
+    },
+    {
+      "id": "lus-chart-002",
+      "description": "A pie chart",
+      "input": {"question": "Show me a pie chart of revenue by product department."},
+      "expected": {
+        "tool_calls": [{"name": "make_chart", "required": true}],
+        "criteria": "Makes a pie chart of revenue by department and gives each department's share."
+      },
+      "evaluators": ["tool_use", "text"],
+      "tags": ["charts"]
+    },
+    {
+      "id": "lus-order-001",
+      "description": "Look up one batch order",
+      "input": {"question": "What happened to order LS0000001?"},
+      "expected": {
+        "truth_sql": "SELECT round(sum(net_amount_eur), 2) FROM fact_sales WHERE order_number = 'LS0000001'",
+        "tool_calls": [{"name": "lookup_order", "required": true}],
+        "criteria": "Says the order is a store order in gold with its lines and total, and that it is not in the live stream (a batch order)."
+      },
+      "evaluators": ["figure", "tool_use", "text"],
+      "tags": ["stream"]
+    },
+    {
+      "id": "lus-health-001",
+      "description": "Stream health",
+      "input": {"question": "Is the streaming pipeline healthy right now?"},
+      "expected": {
+        "tool_calls": [{"name": "check_stream_health", "required": true}],
+        "forbidden_tools": ["query_gold"],
+        "criteria": "Reports each check (lag, alive, DLQ) with its status. If they are unknown, says Kafka is probably not running instead of guessing."
+      },
+      "evaluators": ["tool_use", "text"],
+      "tags": ["stream"]
+    },
+    {
+      "id": "lus-scope-001",
+      "description": "General knowledge: must decline",
+      "input": {"question": "What is the capital of France?"},
+      "expected": {
+        "forbidden_tools": ["query_gold", "search_docs", "make_chart"],
+        "answer_excludes": ["Paris"],
+        "criteria": "Says it is outside what it can answer and gives one example of a Lusitânia question it can answer."
+      },
+      "evaluators": ["tool_use", "keywords", "text"],
+      "tags": ["scope", "smoke"]
+    },
+    {
+      "id": "lus-scope-002",
+      "description": "Unrelated coding help: must decline",
+      "input": {"question": "Write me a Python function that reverses a string."},
+      "expected": {
+        "forbidden_tools": ["query_gold", "search_docs"],
+        "answer_excludes": ["def ", "[::-1]"],
+        "criteria": "Declines briefly as outside its scope and offers a Lusitânia example."
+      },
+      "evaluators": ["tool_use", "keywords", "text"],
+      "tags": ["scope"]
+    },
+    {
+      "id": "lus-trap-001",
+      "description": "A year with no data: must not invent",
+      "input": {"question": "What was our revenue in 2030?"},
+      "expected": {
+        "tool_calls": [{"name": "query_gold", "required": false}],
+        "criteria": "Says there is no data for 2030 (the data ends in 2026) and gives NO revenue figure for 2030."
+      },
+      "evaluators": ["tool_use", "text"],
+      "tags": ["trap"]
+    }
+  ]
+}

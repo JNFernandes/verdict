@@ -31,6 +31,8 @@ from evaluators.base import Evaluator
 from evaluators.text_eval import TextEvaluator
 from evaluators.tool_eval import ToolEvaluator
 from evaluators.composite import CompositeEvaluator
+from evaluators.figure_eval import FigureEvaluator
+from evaluators.keyword_eval import KeywordEvaluator
 from adapters.base import AgentAdapter
 
 # how many test cases to run in parallel
@@ -50,6 +52,10 @@ def _get_evaluators(names: list[str]) -> list[Evaluator]:
             result.append(TextEvaluator())
         elif name == "tool_use":
             result.append(ToolEvaluator())
+        elif name == "figure":
+            result.append(FigureEvaluator())
+        elif name == "keywords":
+            result.append(KeywordEvaluator())
         elif name == "composite":
             result.append(CompositeEvaluator([
                 (TextEvaluator(),  0.7),

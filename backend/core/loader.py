@@ -86,6 +86,8 @@ def _parse_case(raw: dict, suite: str) -> TestCase:
         tool_calls      = expected_raw.get("tool_calls", []),
         forbidden_tools = expected_raw.get("forbidden_tools", []),
         criteria        = expected_raw.get("criteria", ""),
+        truth_sql       = expected_raw.get("truth_sql", ""),
+        truth_db        = expected_raw.get("truth_db", ""),
     )
 
     return TestCase(
