@@ -347,6 +347,7 @@ The framework core knows nothing about your agent. The adapter is the only coupl
 |---|---|---|
 | `AriaAdapter` | Aria analytics pipeline | HTTP (default) or direct import |
 | `CodeSentinelAdapter` | CodeSentinel code review | HTTP (default) or direct import |
+| `EcommerceAiAdapter` | ecommerce-ai chat service | HTTP + SSE — see [docs/ecommerce-ai.md](docs/ecommerce-ai.md) |
 | `MockAdapter` | Deterministic fake agent | In-process — zero API calls |
 
 ---
@@ -378,6 +379,44 @@ verdict list
 # start the dashboard API
 verdict serve --port 8080
 ```
+
+---
+
+## Using verdict as a CI gate
+
+`--suite` accepts a suite file or a directory of `*.json` suites anywhere on disk, or a bare
+name that is looked up in `backend/test_suites/`. That way a service can keep its suites in its
+own repo.
+
+```bash
+verdict run --suite ../my-service/evals --target ecommerce-ai --no-save \
+  --fail-under 0.9 \
+  --require-tag safety_critical \
+  --baseline ../my-service/evals/baseline.json --fail-on-regression 5 \
+  --format markdown >> "$GITHUB_STEP_SUMMARY"
+```
+
+| Option | Gate |
+|---|---|
+| `--fail-under <0-1>` | overall pass rate (all suites, every case counted once) must be ≥ the value |
+| `--require-tag <tag>` | every case with this tag must pass, whatever the average. Repeatable. If the tag matches no case, that is a usage error |
+| `--baseline <file.json>` | compare with a stored baseline (pass-rate delta and newly failing cases are reported) |
+| `--fail-on-regression <points>` | the pass rate may drop at most this many percentage points vs `--baseline` |
+| `--export-baseline <file.json>` | write this run as a baseline (commit it to refresh the reference) |
+| `--format json\|markdown` | print the report to stdout; progress and tables go to stderr |
+
+Exit codes when any of these options is used:
+
+| Code | Meaning |
+|---|---|
+| 0 | all gates passed |
+| 1 | a gate failed |
+| 2 | usage or runtime error: bad option, suite or baseline not found, unknown adapter, no case ran, or every case failed to reach the agent |
+
+Without these options `verdict run` behaves as before (errors exit 1, failing cases do not change
+the exit code). On Windows, set `PYTHONIOENCODING=utf-8` when you redirect output.
+
+Tests: `cd backend && pip install -r requirements-dev.txt && pytest`.
 
 ---
 
@@ -494,6 +533,9 @@ verdict serve
 | `CODESENTINEL_URL` | `http://localhost:8001` | CodeSentinel server URL |
 | `ARIA_PATH` | `../aria/backend` | Path for AriaAdapter direct import mode |
 | `CODESENTINEL_PATH` | `../code_sentinel/backend` | Path for direct import mode |
+| `ECOMMERCE_AI_BASE_URL` | `http://localhost:8002` | ecommerce-ai service URL |
+| `ECOMMERCE_AI_TOKEN_URL` | — | Token endpoint, `POST ?persona=` → `{accessToken}` |
+| `ECOMMERCE_AI_TOKEN` | — | Static token when no token URL is set |
 
 ---
 
