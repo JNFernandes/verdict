@@ -37,6 +37,34 @@ class LoadError(Exception):
     pass
 
 
+SUITES_DIR = Path(__file__).resolve().parent.parent / "test_suites"
+
+
+def resolve_suite_paths(spec: str | Path, suites_dir: str | Path = SUITES_DIR) -> list[Path]:
+    """
+    Turn a --suite argument into suite files.
+
+        existing file        → [that file]                  (any location)
+        existing directory   → every *.json in it, sorted   (any location)
+        bare name            → test_suites/<name>[.json]
+
+    Raises LoadError when nothing matches.
+    """
+    path = Path(spec)
+    if path.is_file():
+        return [path]
+    if path.is_dir():
+        files = sorted(path.glob("*.json"))
+        if not files:
+            raise LoadError(f"No *.json test suites in directory: {path}")
+        return files
+    if path.parent == Path(".") and path.name:   # bare name, no directory part
+        for candidate in (Path(suites_dir) / path.name, Path(suites_dir) / f"{path.name}.json"):
+            if candidate.is_file():
+                return [candidate]
+    raise LoadError(f"Test suite not found: {spec}")
+
+
 def load_suite(path: str | Path) -> tuple[str, list[TestCase]]:
     """
     Load a test suite from a JSON file.

@@ -36,6 +36,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 import adapters.aria
 import adapters.codesentinel
 import adapters.lusitania
+import adapters.ecommerce_ai
 
 
 # ── CLI group ─────────────────────────────────────────────────────────────────
@@ -49,67 +50,158 @@ def cli():
 # ── verdict run ───────────────────────────────────────────────────────────────
 
 @cli.command()
-@click.option("--suite",  "-s", required=True, help="Path to JSON test suite file")
-@click.option("--target", "-t", required=True, help="Agent adapter name (aria, codesentinel, mock)")
+@click.option("--suite",  "-s", required=True,
+              help="Suite file, directory of suites (any location), or bare name in test_suites/")
+@click.option("--target", "-t", required=True, help="Agent adapter name (aria, codesentinel, ecommerce-ai, mock)")
 @click.option("--tags",         multiple=True,  help="Only run cases with these tags")
 @click.option("--id",           multiple=True,  help="Only run specific case IDs")
 @click.option("--run-id",       default=None,   help="Custom run ID")
 @click.option("--no-save",      is_flag=True,   help="Don't save results to SQLite")
 @click.option("--quiet", "-q",  is_flag=True,   help="Suppress per-case output")
-def run(suite, target, tags, id, run_id, no_save, quiet):
-    """Run a test suite against an agent."""
+# ── CI gate ──
+@click.option("--fail-under", type=click.FloatRange(0, 1), default=None,
+              help="Exit 1 if the overall pass rate is below this (0–1)")
+@click.option("--fail-on-regression", type=click.FloatRange(min=0), default=None,
+              help="Exit 1 if the pass rate drops more than N percentage points vs --baseline")
+@click.option("--baseline", type=click.Path(dir_okay=False), default=None,
+              help="Baseline JSON from --export-baseline")
+@click.option("--export-baseline", type=click.Path(dir_okay=False), default=None,
+              help="Write this run's results as a baseline JSON file")
+@click.option("--format", "fmt", type=click.Choice(["json", "markdown"]), default=None,
+              help="Print a machine-readable report to stdout (progress goes to stderr)")
+@click.option("--require-tag", multiple=True,
+              help="Every case with this tag must pass for exit 0 (e.g. safety_critical)")
+def run(suite, target, tags, id, run_id, no_save, quiet,
+        fail_under, fail_on_regression, baseline, export_baseline, fmt, require_tag):
+    """Run a test suite against an agent.
+
+    Exit codes with any CI gate option: 0 ok, 1 gate failed, 2 usage/runtime error.
+    """
+    global console
+    previous = console
+    if fmt:   # keep stdout clean for the report; restored when the command ends
+        console = Console(stderr=True)
+    try:
+        _run(suite, target, tags, id, run_id, no_save, quiet,
+             fail_under, fail_on_regression, baseline, export_baseline, fmt, require_tag)
+    finally:
+        console = previous
+
+
+def _run(suite, target, tags, id, run_id, no_save, quiet,
+         fail_under, fail_on_regression, baseline, export_baseline, fmt, require_tag):
+    import contextlib
     from adapters.base import get_adapter
-    from core.runner import run_suite, check_regression
+    from core.loader import resolve_suite_paths, load_suite, filter_cases, LoadError
+    from core.runner import run_suite
+    from core import gate
     from store.database import init_db
 
-    # verify suite file exists
-    suite_path = Path(suite)
-    if not suite_path.exists():
-        console.print(f"[red]Error:[/red] Suite not found: {suite}")
-        sys.exit(1)
+    gate_mode = any(v not in (None, ()) for v in
+                    (fail_under, fail_on_regression, baseline, export_baseline, fmt, require_tag))
+    err_code  = gate.EXIT_ERROR if gate_mode else 1   # legacy exit 1 when no gate option is used
 
-    # get adapter
+    if fail_on_regression is not None and not baseline:
+        raise click.UsageError("--fail-on-regression needs --baseline")
+
+    def fail(msg: str):
+        console.print(f"[red]Error:[/red] {msg}")
+        sys.exit(err_code)
+
+    try:
+        suite_paths = resolve_suite_paths(suite)
+        suites      = [(p, *load_suite(p)) for p in suite_paths]
+    except LoadError as e:
+        fail(str(e))
+
     try:
         adapter = get_adapter(target)
     except ValueError as e:
-        console.print(f"[red]Error:[/red] {e}")
-        sys.exit(1)
+        fail(str(e))
+
+    try:
+        baseline_data = gate.load_baseline(baseline) if baseline else None
+    except gate.GateError as e:
+        fail(str(e))
 
     if not no_save:
         init_db()
 
-    # run
+    multi = len(suites) > 1
+
+    async def run_all():
+        out = []
+        for path, name, cases in suites:
+            summary, results = await run_suite(
+                suite_path = str(path),
+                adapter    = adapter,
+                run_id     = f"{run_id}_{name}" if run_id and multi else run_id,
+                tags       = list(tags) or None,
+                ids        = list(id)   or None,
+                verbose    = not quiet,
+                save       = not no_save,
+            )
+            out.append((summary, results, filter_cases(cases, tags=list(tags) or None, ids=list(id) or None)))
+        return out
+
+    redirect = contextlib.redirect_stdout(sys.stderr) if fmt else contextlib.nullcontext()
     try:
-        summary, results = asyncio.run(run_suite(
-            suite_path = str(suite_path),
-            adapter    = adapter,
-            run_id     = run_id,
-            tags       = list(tags) or None,
-            ids        = list(id)   or None,
-            verbose    = not quiet,
-            save       = not no_save,
-        ))
+        with redirect:
+            runs = asyncio.run(run_all())
     except Exception as e:
         console.print(f"[red]Run failed:[/red] {e}")
-        sys.exit(1)
+        sys.exit(err_code)
 
-    # print rich summary table
-    _print_run_summary(summary, results)
+    for summary, results, _ in runs:
+        _print_run_summary(summary, results)
+        if not no_save:
+            _print_regression_check(summary.suite)
 
-    # regression check
-    if not no_save:
-        is_regression, report = check_regression(summary.suite)
-        if is_regression and report:
-            console.print()
-            console.print(Panel(
-                f"[bold red]⚠ Regression detected[/bold red]\n"
-                f"Score dropped [red]{report.score_delta:.3f}[/red] vs previous run\n"
-                f"Affected cases: {len(report.regressions)}\n"
-                f"Run [bold]verdict compare --run-a {report.run_a} --run-b {report.run_b}[/bold] for details",
-                border_style="red",
-            ))
-        elif report:
-            console.print(f"\n[green]✓[/green] No regression vs previous run (delta: {report.score_delta:+.3f})")
+    if not gate_mode:
+        return
+
+    report = gate.build_report(adapter.name, runs)
+    try:
+        gate.apply_gate(
+            report,
+            fail_under         = fail_under,
+            baseline           = baseline_data,
+            fail_on_regression = fail_on_regression,
+            require_tags       = list(require_tag),
+        )
+    except gate.GateError as e:
+        fail(str(e))
+
+    if export_baseline:
+        gate.export_baseline(report, export_baseline)
+        console.print(f"[dim]Baseline written to {export_baseline}[/dim]")
+
+    if fmt == "json":
+        click.echo(gate.render_json(report))
+    elif fmt == "markdown":
+        click.echo(gate.render_markdown(report))
+
+    for c in report.checks:
+        icon = "[green]✓[/green]" if c.passed else "[red]✗[/red]"
+        console.print(f"  {icon} gate {c.name}: {c.detail}")
+    console.print("[green]Gate passed[/green]" if report.passed else "[bold red]Gate failed[/bold red]")
+    sys.exit(report.exit_code)
+
+
+def _print_regression_check(suite: str) -> None:
+    from core.runner import check_regression
+    is_regression, report = check_regression(suite)
+    if is_regression and report:
+        console.print()
+        console.print(Panel(
+            f"[bold red]⚠ Regression detected[/bold red]\n"
+            f"Score dropped [red]{report.score_delta:.3f}[/red] vs previous run\n"
+            f"Affected cases: {len(report.regressions)}\n"
+            f"Run [bold]verdict compare --run-a {report.run_a} --run-b {report.run_b}[/bold] for details",
+            border_style="red",
+        ))
+    elif report:
+        console.print(f"\n[green]✓[/green] No regression vs previous run (delta: {report.score_delta:+.3f})")
 
 
 # ── verdict compare ───────────────────────────────────────────────────────────
