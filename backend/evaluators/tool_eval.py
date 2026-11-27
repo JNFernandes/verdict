@@ -4,7 +4,8 @@ from core.models import TestCase, EvalResult
 
 
 def _extract_tools_called(agent_output: dict) -> list[str]:
-    if "selected_agents" in agent_output:
+    # an empty selected_agents falls through to traces (e.g. ecommerce-ai reports tools only there)
+    if agent_output.get("selected_agents"):
         return list(agent_output["selected_agents"])
     if "traces" in agent_output:
         return [
