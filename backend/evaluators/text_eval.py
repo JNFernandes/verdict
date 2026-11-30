@@ -118,9 +118,13 @@ def _build_prompt(test_case: TestCase, agent_output: dict) -> str:
 
 def _parse_scores(text: str) -> dict:
     """Extract JSON scores from LLM response. Falls back gracefully."""
-    # strip markdown fences if present
+    # strip markdown fences if present, then keep the outermost JSON object (a model may add a
+    # sentence before or after it)
     text = re.sub(r'```json\s*', '', text, flags=re.IGNORECASE)
     text = re.sub(r'```\s*', '', text).strip()
+    start, end = text.find("{"), text.rfind("}")
+    if start != -1 and end > start:
+        text = text[start:end + 1]
 
     try:
         data = json.loads(text)
@@ -175,18 +179,17 @@ class TextEvaluator(Evaluator):
         prompt = _build_prompt(test_case, agent_output)
 
         try:
-            # prefill trick from notebook — forces clean JSON output
+            # no assistant prefill: recent models reject it (400); the system prompt asks for JSON
+            # only and _parse_scores extracts the object
             response = await client.messages.create(
                 model      = self.model,
-                max_tokens = 256,
+                max_tokens = 512,
                 system     = JUDGE_SYSTEM,
-                messages   = [
-                    {"role": "user",      "content": prompt},
-                    {"role": "assistant", "content": "```json\n{"},
-                ],
-                stop_sequences = ["```"],
+                messages   = [{"role": "user", "content": prompt}],
             )
-            raw_text = "{" + response.content[0].text
+            raw_text = "".join(
+                block.text for block in response.content if getattr(block, "type", "") == "text"
+            )
             tokens   = response.usage.input_tokens + response.usage.output_tokens
 
             scores = _parse_scores(raw_text)
