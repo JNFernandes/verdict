@@ -73,12 +73,15 @@ async def run_test_case(
     adapter:   AgentAdapter,
     run_id:    str,
     verbose:   bool = True,
+    timeout:   float | None = None,
 ) -> RunResult:
     """
     Run one test case:
         1. call adapter to get agent output
         2. run each evaluator
         3. return RunResult
+
+    `timeout` (seconds) bounds the agent call; a timeout fails the case with an error.
     """
     start = time.time()
 
@@ -87,8 +90,10 @@ async def run_test_case(
 
     # step 1 — call the agent
     try:
-        agent_output = await adapter.run(test_case.input)
+        agent_output = await asyncio.wait_for(adapter.run(test_case.input), timeout)
     except Exception as e:
+        if isinstance(e, asyncio.TimeoutError):
+            e = TimeoutError(f"case timed out after {timeout:g}s")
         duration = int((time.time() - start) * 1000)
         if verbose:
             print(f"    ✗ agent failed: {e}")
@@ -159,6 +164,9 @@ async def run_suite(
     ids:        list[str]  = None,
     verbose:    bool       = True,
     save:       bool       = True,
+    concurrency:  int          = MAX_CONCURRENT,
+    retry_failed: int          = 0,
+    case_timeout: float | None = None,
 ) -> tuple[RunSummary, list[RunResult]]:
     """
     Run a full test suite against an agent adapter.
@@ -171,6 +179,9 @@ async def run_suite(
         ids:        only run specific case IDs
         verbose:    print progress to terminal
         save:       save results to SQLite
+        concurrency:  test cases run at once
+        retry_failed: re-run a failed case up to N more times; a later pass counts as a pass
+        case_timeout: seconds allowed for one agent call (None: the adapter's own limit)
 
     Returns:
         (RunSummary, list of RunResult)
@@ -193,11 +204,18 @@ async def run_suite(
         init_db()
 
     # run test cases with limited concurrency
-    semaphore = asyncio.Semaphore(MAX_CONCURRENT)
+    semaphore = asyncio.Semaphore(max(1, concurrency))
 
     async def run_with_semaphore(tc):
-        async with semaphore:
-            return await run_test_case(tc, adapter, run_id, verbose)
+        result = None
+        for attempt in range(1 + max(0, retry_failed)):
+            if attempt and verbose:
+                print(f"  [{tc.id}] retry {attempt}/{retry_failed}")
+            async with semaphore:
+                result = await run_test_case(tc, adapter, run_id, verbose, case_timeout)
+            if result.passed:
+                break
+        return result
 
     results = await asyncio.gather(
         *[run_with_semaphore(tc) for tc in cases],

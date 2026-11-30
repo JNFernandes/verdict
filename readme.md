@@ -405,6 +405,14 @@ verdict run --suite ../my-service/evals --target ecommerce-ai --no-save \
 | `--export-baseline <file.json>` | write this run as a baseline (commit it to refresh the reference) |
 | `--format json\|markdown` | print the report to stdout; progress and tables go to stderr |
 
+Execution options (useful against a real model, which is not fully deterministic):
+
+| Option | Effect |
+|---|---|
+| `--retry-failed <0-5>` | re-run a failed case up to N more times; a pass on any attempt counts as a pass (default 0) |
+| `--concurrency <1-32>` | test cases run at once (default 3) |
+| `--case-timeout <seconds>` | time allowed for one agent call; a timeout fails the case with an error (default: the adapter's own limit) |
+
 Exit codes when any of these options is used:
 
 | Code | Meaning |
