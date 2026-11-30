@@ -71,8 +71,16 @@ def cli():
               help="Print a machine-readable report to stdout (progress goes to stderr)")
 @click.option("--require-tag", multiple=True,
               help="Every case with this tag must pass for exit 0 (e.g. safety_critical)")
+# ── execution ──
+@click.option("--retry-failed", type=click.IntRange(0, 5), default=0,
+              help="Re-run a failed case up to N more times; a pass on any attempt counts")
+@click.option("--concurrency", type=click.IntRange(1, 32), default=3,
+              help="Test cases run at once (default 3)")
+@click.option("--case-timeout", type=click.FloatRange(min=0, min_open=True), default=None,
+              help="Seconds allowed for one agent call; a timeout fails the case")
 def run(suite, target, tags, id, run_id, no_save, quiet,
-        fail_under, fail_on_regression, baseline, export_baseline, fmt, require_tag):
+        fail_under, fail_on_regression, baseline, export_baseline, fmt, require_tag,
+        retry_failed, concurrency, case_timeout):
     """Run a test suite against an agent.
 
     Exit codes with any CI gate option: 0 ok, 1 gate failed, 2 usage/runtime error.
@@ -83,13 +91,15 @@ def run(suite, target, tags, id, run_id, no_save, quiet,
         console = Console(stderr=True)
     try:
         _run(suite, target, tags, id, run_id, no_save, quiet,
-             fail_under, fail_on_regression, baseline, export_baseline, fmt, require_tag)
+             fail_under, fail_on_regression, baseline, export_baseline, fmt, require_tag,
+             retry_failed, concurrency, case_timeout)
     finally:
         console = previous
 
 
 def _run(suite, target, tags, id, run_id, no_save, quiet,
-         fail_under, fail_on_regression, baseline, export_baseline, fmt, require_tag):
+         fail_under, fail_on_regression, baseline, export_baseline, fmt, require_tag,
+         retry_failed=0, concurrency=3, case_timeout=None):
     import contextlib
     from adapters.base import get_adapter
     from core.loader import resolve_suite_paths, load_suite, filter_cases, LoadError
@@ -140,6 +150,9 @@ def _run(suite, target, tags, id, run_id, no_save, quiet,
                 ids        = list(id)   or None,
                 verbose    = not quiet,
                 save       = not no_save,
+                concurrency  = concurrency,
+                retry_failed = retry_failed,
+                case_timeout = case_timeout,
             )
             out.append((summary, results, filter_cases(cases, tags=list(tags) or None, ids=list(id) or None)))
         return out
